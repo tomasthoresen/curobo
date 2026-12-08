@@ -78,6 +78,7 @@ def runtime() -> ctypes.CDLL:
         ctypes.POINTER(ctypes.c_size_t),
     ]
     lib.hipKernelGetFunction.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    lib.hipDeviceGetAttribute.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int]
     lib.hipModuleLaunchKernel.argtypes = [
         ctypes.c_void_p,
         ctypes.c_uint,
@@ -143,6 +144,25 @@ def check(code: int, what: str) -> None:
     if code != 0:
         runtime().hipGetLastError()
         raise RuntimeError(f"hip_core: {what} failed with hipError {code} ({error_string(code)})")
+
+
+# hipDeviceAttribute_t values used by DeviceProperties (hip_runtime_api.h, HIP 6 and later)
+ATTRIBUTE_MULTIPROCESSOR_COUNT = 63
+ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK = 74
+ATTRIBUTE_SHARED_MEM_PER_BLOCK_OPTIN = 75
+ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR = 23
+ATTRIBUTE_COMPUTE_CAPABILITY_MINOR = 61
+ATTRIBUTE_MAX_SHARED_MEMORY_PER_MULTIPROCESSOR = 10002
+
+
+def device_attribute(attribute: int, device_id: int) -> int:
+    """Return one integer attribute of a device from the HIP runtime."""
+    value = ctypes.c_int(0)
+    check(
+        runtime().hipDeviceGetAttribute(ctypes.byref(value), int(attribute), int(device_id)),
+        f"hipDeviceGetAttribute({attribute})",
+    )
+    return int(value.value)
 
 
 @lru_cache(maxsize=None)

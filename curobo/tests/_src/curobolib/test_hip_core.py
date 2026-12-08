@@ -800,3 +800,21 @@ def test_rounded_intrinsics_are_not_contracted() -> None:
     assert np.any(expected != exact), "inputs do not distinguish fused from separate rounding"
     np.testing.assert_array_equal(separate.cpu().numpy(), expected)
     np.testing.assert_array_equal(fused.cpu().numpy(), exact)
+
+
+@requires_hip
+def test_device_properties_match_pytorch() -> None:
+    """Device properties read from the HIP runtime agree with PyTorch's view of the device."""
+    from cuda.core import Device
+
+    index = torch.cuda.current_device()
+    expected = torch.cuda.get_device_properties(index)
+    actual = Device(index).properties
+    assert actual.multiprocessor_count == expected.multi_processor_count
+    assert actual.compute_capability_major == expected.major
+    assert actual.compute_capability_minor == expected.minor
+    assert actual.max_shared_memory_per_block_optin == int(
+        getattr(expected, "shared_memory_per_block_optin", 0) or expected.shared_memory_per_block
+    )
+    assert actual.max_shared_memory_per_multiprocessor == expected.shared_memory_per_multiprocessor
+    assert actual.max_shared_memory_per_multiprocessor >= actual.max_shared_memory_per_block_optin

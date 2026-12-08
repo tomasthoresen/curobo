@@ -75,6 +75,45 @@ class Stream:
         _hip.check(_hip.runtime().hipStreamSynchronize(self._c_handle), "hipStreamSynchronize")
 
 
+class DeviceProperties:
+    """The subset of ``cuda.core``'s device properties that cuRobo reads, queried from HIP."""
+
+    def __init__(self, device_id: int) -> None:
+        self._device_id = int(device_id)
+
+    def _get(self, attribute: int) -> int:
+        return _hip.device_attribute(attribute, self._device_id)
+
+    @property
+    def max_shared_memory_per_block_optin(self) -> int:
+        """Largest dynamic shared memory a block can opt in to, in bytes.
+
+        A runtime that reports no opt-in limit has none beyond the default per-block limit.
+        """
+        optin = self._get(_hip.ATTRIBUTE_SHARED_MEM_PER_BLOCK_OPTIN)
+        return optin or self._get(_hip.ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK)
+
+    @property
+    def max_shared_memory_per_multiprocessor(self) -> int:
+        """Shared memory of one compute unit, in bytes."""
+        return self._get(_hip.ATTRIBUTE_MAX_SHARED_MEMORY_PER_MULTIPROCESSOR)
+
+    @property
+    def multiprocessor_count(self) -> int:
+        """Number of compute units."""
+        return self._get(_hip.ATTRIBUTE_MULTIPROCESSOR_COUNT)
+
+    @property
+    def compute_capability_major(self) -> int:
+        """Major version HIP reports for the device."""
+        return self._get(_hip.ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR)
+
+    @property
+    def compute_capability_minor(self) -> int:
+        """Minor version HIP reports for the device."""
+        return self._get(_hip.ATTRIBUTE_COMPUTE_CAPABILITY_MINOR)
+
+
 class Device:
     """The HIP device PyTorch is using."""
 
@@ -93,6 +132,11 @@ class Device:
     def arch(self) -> str:
         """Offload architecture of the device, for example ``gfx1151``."""
         return _hip.arch_name()
+
+    @property
+    def properties(self) -> "DeviceProperties":
+        """Hardware limits of the device, under the names ``cuda.core`` uses."""
+        return DeviceProperties(self._device_id)
 
     def set_current(self, ctx: Any = None) -> None:
         """Do nothing: PyTorch already made the device's context current."""
