@@ -61,6 +61,18 @@ def cube_obstacle():
     )
 
 
+def _assert_attached_spheres_inside(manager, joint_state, cuboid, env_idx=0):
+    """At the grasp configuration, the attached spheres must lie inside the attached cuboid."""
+    n_fitted = manager._last_fit_result.num_spheres
+    kin = manager._kinematics.compute_kinematics(joint_state)
+    sph_idx = manager.kinematics_params.get_sphere_index_from_link_name("attached_object")
+    spheres = kin.robot_spheres.reshape(joint_state.position.shape[0], -1, 4)[env_idx]
+    centers = spheres[sph_idx[:n_fitted], :3]
+    center = torch.as_tensor(cuboid.pose[:3], device=centers.device, dtype=centers.dtype)
+    half = torch.as_tensor(cuboid.dims, device=centers.device, dtype=centers.dtype) / 2
+    assert ((centers - center).abs() <= half + 1e-3).all(), (centers, cuboid.pose)
+
+
 class TestFitSpheres:
     """Test fit_spheres method."""
 
@@ -123,6 +135,26 @@ class TestUpdate:
         assert written[0, 0].item() == pytest.approx(0.1, abs=1e-5)
         assert written[0, 1].item() == pytest.approx(0.2, abs=1e-5)
         assert written[0, 2].item() == pytest.approx(0.3, abs=1e-5)
+
+        kparams.reset_link_spheres("attached_object")
+
+    def test_update_single_sphere_with_offset(
+        self, manager, grasp_joint_state, device_cfg
+    ):
+        """A single fitted sphere must not lose its batch dimension."""
+        sphere_tensor = torch.zeros((1, 4), **(device_cfg.as_torch_dict()))
+        sphere_tensor[0, 3] = 0.02
+        offset = Pose(
+            position=torch.tensor([[0.5, 0.0, 0.5]], **(device_cfg.as_torch_dict())),
+            quaternion=torch.tensor([[1.0, 0.0, 0.0, 0.0]], **(device_cfg.as_torch_dict())),
+        )
+        manager.update(sphere_tensor, grasp_joint_state, world_objects_pose_offset=offset)
+
+        kparams = manager.kinematics_params
+        sph_idx = kparams.get_sphere_index_from_link_name("attached_object")
+        written = kparams.link_spheres[0, sph_idx, :]
+        assert written[0, 3].item() == pytest.approx(0.02, abs=1e-5)
+        assert written[1, 3].item() == pytest.approx(-100.0)
 
         kparams.reset_link_spheres("attached_object")
 
@@ -301,6 +333,7 @@ class TestAttachDetach:
         sph_idx = kparams.get_sphere_index_from_link_name("attached_object")
         updated = kparams.link_spheres[0, sph_idx, :]
         assert (updated[:n_fitted, 3] > 0).all()
+        _assert_attached_spheres_inside(manager, grasp_joint_state, cube_obstacle)
 
         manager.detach()
 
@@ -410,6 +443,18 @@ class TestAttachFromScene:
         sph_idx = kparams.get_sphere_index_from_link_name("attached_object")
         updated = kparams.link_spheres[0, sph_idx, :]
         assert (updated[:n_fitted, 3] > 0).all()
+
+        manager_with_scene.detach()
+
+    def test_attach_from_scene_spheres_at_scene_pose(
+        self, manager_with_scene, scene_collision, grasp_joint_state,
+    ):
+        manager_with_scene.attach_from_scene(
+            grasp_joint_state, ["scene_cube"],
+            num_spheres=10, sphere_fit_type=SphereFitType.VOXEL,
+        )
+        cube = scene_collision.scene_model.get_obstacle("scene_cube")
+        _assert_attached_spheres_inside(manager_with_scene, grasp_joint_state, cube)
 
         manager_with_scene.detach()
 
